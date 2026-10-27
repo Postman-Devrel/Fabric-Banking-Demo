@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMcpAuthHeaders, namespaceToolName } from '../src/mcpConnection.js';
+import { applyMcpAuthHeaders, CONVERSATION_ID_META_KEY, mcpToolCallParams, namespaceToolName } from '../src/mcpConnection.js';
 import { gatewayHeaders } from '../src/http.js';
 
 describe('MCP tool namespacing', () => {
@@ -15,7 +15,7 @@ describe('Fabric Gateway headers', () => {
   it('uses the gateway key header without exposing a bearer credential', () => {
     const headers = gatewayHeaders('fabric-key', 'fabric-run', 'request-1');
     expect(headers).toMatchObject({
-      'x-gateway-key': 'fabric-key',
+      'fg-api-key': 'fabric-key',
       'x-demo-run-id': 'fabric-run',
       'x-request-id': 'request-1'
     });
@@ -27,8 +27,17 @@ describe('Fabric Gateway headers', () => {
       new Headers({ authorization: 'Bearer should-not-pass' }),
       'fabric-key', 'fabric-run', 'request-1', 'gateway-key'
     );
-    expect(headers.get('x-gateway-key')).toBe('fabric-key');
+    expect(headers.get('fg-api-key')).toBe('fabric-key');
+    expect(headers.get('x-gateway-key')).toBeNull();
     expect(headers.get('authorization')).toBeNull();
-    expect(headers.get('x-demo-run-id')).toBe('fabric-run');
+    expect(headers.get('x-demo-run-id')).toBeNull();
+  });
+
+  it('places the conversation ID in the MCP tool-call payload', () => {
+    expect(mcpToolCallParams('execute_tool', { name: 'banking_get_transaction' }, 'fabric-run')).toEqual({
+      name: 'execute_tool',
+      arguments: { name: 'banking_get_transaction' },
+      _meta: { [CONVERSATION_ID_META_KEY]: 'fabric-run' }
+    });
   });
 });

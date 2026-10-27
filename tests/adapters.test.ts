@@ -6,7 +6,7 @@ import { testConfig } from './helpers.js';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Fabric adapter', () => {
-  it('routes Fraud assessments through Fabric with X-Gateway-Key', async () => {
+  it('routes Fraud assessments through Fabric with fg-api-key', async () => {
     const calls: Array<{ url: string; headers: Headers; body: string | null }> = [];
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
@@ -26,7 +26,8 @@ describe('Fabric adapter', () => {
     expect(result).toMatchObject({ ok: true, status: 201, requestId: 'gateway-request-1' });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe('http://fabric.test/fraud/v1/fraud/assessments');
-    expect(calls[0]?.headers.get('x-gateway-key')).toBe('fabric-key');
+    expect(calls[0]?.headers.get('fg-api-key')).toBe('fabric-key');
+    expect(calls[0]?.headers.get('x-gateway-key')).toBeNull();
     expect(calls[0]?.headers.get('authorization')).toBeNull();
     expect(calls[0]?.headers.get('x-demo-run-id')).toBe('fabric-pair-1');
     expect(calls[0]?.headers.get('x-request-id')).toBe('request-1');

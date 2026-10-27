@@ -50,7 +50,7 @@ describe('AgentRunner', () => {
       createdAt: new Date().toISOString(), seedVersion: 'test', model: 'test-model', contextLimit: 128_000,
       verified: false, replayable: false, conversation: [], comparisonIntegrity: 'comparable', lanes: {}, parityAssertions: [], events: []
     };
-    const handle: PairedRunHandle = { report: paired, controller: new AbortController(), startedAtMonotonic: performance.now(), eventSequence: 0, listeners: new Set() };
+    const handle: PairedRunHandle = { report: paired, sessionId: 'test-session', controller: new AbortController(), startedAtMonotonic: performance.now(), eventSequence: 0, listeners: new Set() };
     const runner = new AgentRunner(testConfig(), new FakeModel());
     const recorder = new EventRecorder(handle, []);
     const report = await runner.run(adapter, 'direct-pair', 'pair', 'test', recorder, handle.controller.signal);

@@ -63,9 +63,9 @@ function adapter(lane: Lane): LaneAdapter {
 }
 
 describe('paired orchestration', () => {
-  it('runs both lanes behind a barrier, enforces one active run, and persists a verified report', async () => {
+  it('runs both lanes behind a barrier, isolates session concurrency, and persists a verified report', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'fabric-orchestrator-')); directories.push(directory);
-    const config = testConfig({ reportDir: directory });
+    const config = testConfig({ reportDir: directory, maxConcurrentRuns: 2 });
     const fakeServices = {
       preflight: async () => [{ id: 'services', label: 'Services', ready: true, required: true, detail: 'ready' }],
       reset: async () => ({}), configureFraudFault: async () => ({ status: 200 })
@@ -73,8 +73,11 @@ describe('paired orchestration', () => {
     const directModel = new LaneModel();
     const fabricModel = new LaneModel();
     const orchestrator = new Orchestrator(config, { direct: directModel, fabric: fabricModel }, new ReportStore(directory, 50), () => ({ direct: adapter('direct'), fabric: adapter('fabric') }), fakeServices);
-    const started = await orchestrator.start({ prompt: 'Investigate TX-1042 and take the safe next steps.', failFirstFraud: false, executionMode: 'live' });
-    await expect(orchestrator.start({ prompt: 'Again', failFirstFraud: false, executionMode: 'live' })).rejects.toMatchObject({ status: 409 });
+    const started = await orchestrator.start({ prompt: 'Investigate TX-1042 and take the safe next steps.', failFirstFraud: false, executionMode: 'live' }, 'session-a');
+    await expect(orchestrator.start({ prompt: 'Again', failFirstFraud: false, executionMode: 'live' }, 'session-a')).rejects.toMatchObject({ status: 409 });
+    const concurrent = await orchestrator.start({ prompt: 'Concurrent attendee request', failFirstFraud: false, executionMode: 'live' }, 'session-b');
+    await expect(orchestrator.start({ prompt: 'Over capacity', failFirstFraud: false, executionMode: 'live' }, 'session-c')).rejects.toMatchObject({ status: 429, retryAfterSeconds: 5 });
+    expect(orchestrator.get(started.id, 'session-b')).toBeUndefined();
     for (let index = 0; index < 100 && !['COMPLETED', 'FAILED', 'PARTIAL'].includes(orchestrator.get(started.id)?.state || ''); index += 1) {
       await new Promise(resolve => setTimeout(resolve, 5));
     }
@@ -96,6 +99,10 @@ describe('paired orchestration', () => {
     }
     expect(persisted?.replayable).toBe(true);
     expect(completed.events.map(event => event.type)).toContain('run.terminal');
+    for (let index = 0; index < 100 && !['COMPLETED', 'FAILED', 'PARTIAL'].includes(orchestrator.get(concurrent.id)?.state || ''); index += 1) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(orchestrator.get(concurrent.id)?.state).toBe('COMPLETED');
   });
 
   it('runs the illustrative simulation without external preflight and never makes it replayable', async () => {
@@ -112,7 +119,7 @@ describe('paired orchestration', () => {
     const store = new ReportStore(directory, 50);
     const orchestrator = new Orchestrator(config, { direct: unavailableModel, fabric: unavailableModel }, store, () => ({ direct: adapter('direct'), fabric: adapter('fabric') }), unavailableServices, 0);
 
-    const started = await orchestrator.start({ prompt: 'Investigate', failFirstFraud: true, executionMode: 'simulation' });
+    const started = await orchestrator.start({ prompt: 'Investigate', failFirstFraud: true, executionMode: 'simulation' }, 'session-a');
     for (let index = 0; index < 20 && orchestrator.get(started.id)?.state !== 'COMPLETED'; index += 1) {
       await new Promise(resolve => setTimeout(resolve, 1));
     }
@@ -152,7 +159,7 @@ describe('paired orchestration', () => {
     expect(preflight.canRun).toBe(true);
     expect(preflight.lanes).toEqual({ direct: { ready: true }, fabric: { ready: false } });
 
-    const started = await orchestrator.start({ prompt: 'Investigate TX-1042 and take the safe next steps.', failFirstFraud: false, executionMode: 'live' });
+    const started = await orchestrator.start({ prompt: 'Investigate TX-1042 and take the safe next steps.', failFirstFraud: false, executionMode: 'live' }, 'session-a');
     for (let index = 0; index < 100 && !['PARTIAL', 'FAILED'].includes(orchestrator.get(started.id)?.state || ''); index += 1) {
       await new Promise(resolve => setTimeout(resolve, 5));
     }
@@ -171,7 +178,7 @@ describe('paired orchestration', () => {
     let continued = false;
     for (let index = 0; index < 100 && !continued; index += 1) {
       try {
-        await orchestrator.followUp(started.id, { message: 'What happens next?', target: 'direct' });
+        await orchestrator.followUp(started.id, { message: 'What happens next?', target: 'direct' }, 'session-a');
         continued = true;
       } catch (error) {
         if (!(error instanceof Error) || !error.message.includes('Wait for')) throw error;

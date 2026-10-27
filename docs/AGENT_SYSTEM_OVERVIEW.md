@@ -93,7 +93,7 @@ The Direct and Fabric lanes receive separate run IDs and therefore separate muta
 
 ### Run isolation
 
-Business services use `X-Demo-Run-Id` to select an in-memory namespace. Valid values match:
+REST services use `X-Demo-Run-Id` to select an in-memory namespace. MCP tool calls carry the same lane identifier inside the protocol payload as `_meta["com.postman.fabric/conversation-id"]`, avoiding reliance on a custom HTTP header across the gateway. Direct MCP clients may still use `X-Demo-Run-Id` as a compatibility fallback. Valid values match:
 
 ```regex
 [A-Za-z0-9_-]{1,64}
@@ -506,7 +506,7 @@ The Direct agent effectively holds four credentials: OpenAI, Banking MCP, Suppor
 
 ### Fabric adapter
 
-The Fabric route connects to one Streamable HTTP MCP endpoint, one OpenAI-compatible model API base, and one Fabric-exposed Fraud API base. All three are authenticated with the same Fabric API key in `X-Gateway-Key`.
+The Fabric route connects to one Streamable HTTP MCP endpoint, one OpenAI-compatible model API base, and one Fabric-exposed Fraud API base. All three are authenticated with the same Fabric API key in Fabric's fixed `fg-api-key` header.
 
 Fabric holds four upstream bindings:
 
@@ -519,7 +519,7 @@ The orchestrator uses exactly the MCP catalogue Fabric advertises and adds one c
 
 Fabric is expected to:
 
-- forward `X-Demo-Run-Id` and `X-Request-Id`;
+- preserve `_meta["com.postman.fabric/conversation-id"]` when invoking upstream MCP tools and forward `X-Request-Id` for correlation;
 - provide stable idempotency identities for mutations;
 - proxy `POST /responses` and, when supported, `POST /responses/input_tokens`; model discovery is not required for Fabric preflight;
 - retain structured business results;

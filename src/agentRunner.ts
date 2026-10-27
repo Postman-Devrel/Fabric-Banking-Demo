@@ -251,10 +251,12 @@ export class AgentRunner {
           responseBytes: result.responseBytes ?? null, idempotencyReplayed: result.idempotencyReplayed ?? false,
           result: result.data
         }, { lane: adapter.lane, laneRunId: runId, correlationId: result.requestId || requestId });
-        recorder.emit(adapter.lane === 'direct' ? 'upstream.result' : 'upstream.evidence_unavailable', adapter.lane === 'direct' ? {
-          source: tool.source, status: result.status ?? null, latencyMs: result.latencyMs ?? null,
-          responseBytes: result.responseBytes ?? null, attempts: result.upstreamAttempts || 1
-        } : { reason: 'Fabric provider trace API is not configured; tool-boundary evidence is retained separately.' }, { lane: adapter.lane, laneRunId: runId, correlationId: result.requestId || requestId });
+        if (adapter.lane === 'direct') {
+          recorder.emit('upstream.result', {
+            source: tool.source, status: result.status ?? null, latencyMs: result.latencyMs ?? null,
+            responseBytes: result.responseBytes ?? null, attempts: result.upstreamAttempts || 1
+          }, { lane: adapter.lane, laneRunId: runId, correlationId: result.requestId || requestId });
+        }
         history = [...history, { type: 'function_call_output', call_id: call.call_id, output: compact({ ok: result.ok, retryable: result.retryable, data: result.data }) }];
       }
 

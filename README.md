@@ -34,9 +34,9 @@ Add these values to `.env` when your Fabric tenant and routes are ready:
 | `FABRIC_MCP_URL` | Fabric's Streamable HTTP MCP endpoint |
 | `FABRIC_LLM_URL` | Fabric's OpenAI-compatible API base URL (the app calls `/responses`) |
 | `FABRIC_FRAUD_API_URL` | Fabric's Fraud API base URL |
-| `FABRIC_API_KEY` | Sent to Fabric as `X-Gateway-Key` |
+| `FABRIC_API_KEY` | Sent to Fabric using the fixed `fg-api-key` header |
 
-Fabric should hold the OpenAI, Banking, Support, and Fraud credentials. It should also forward `X-Demo-Run-Id` and `X-Request-Id` to the upstream services.
+Fabric should hold the OpenAI, Banking, Support, and Fraud credentials. MCP conversation isolation travels in the request payload as `com.postman.fabric/conversation-id`; `X-Request-Id` remains available for correlation.
 
 The Fabric MCP may use progressive discovery. In that setup, the agent starts with `search_tool`, `get_tool`, and `execute_tool`; business capabilities are discovered and loaded only when needed.
 
@@ -60,7 +60,11 @@ MODEL_CONTEXT_LIMIT=400000
 MODEL_MAX_OUTPUT_TOKENS=4000
 MAX_MODEL_TURNS=24
 MAX_TOOL_CALLS=50
+MAX_CONCURRENT_RUNS=25
+MAX_CONCURRENT_RUNS_PER_SESSION=1
 ```
+
+Different browser sessions can run concurrently. Each browser is limited to one active request by default, while `MAX_CONCURRENT_RUNS` protects the model and upstream services from unbounded traffic. Requests above the global limit receive `429` with `Retry-After` and can be tried again shortly.
 
 ## Development
 

@@ -11,7 +11,7 @@ describe('Fabric Responses routing', () => {
       const url = input instanceof Request ? input.url : String(input);
       const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
       const body = typeof init?.body === 'string' ? init.body : null;
-      calls.push({ url, authorization: headers.get('authorization'), gatewayKey: headers.get('x-gateway-key'), body });
+      calls.push({ url, authorization: headers.get('authorization'), gatewayKey: headers.get('fg-api-key'), body });
       if (url.endsWith('/responses') && body === '{}') return Response.json({ error: { message: 'model is required' } }, { status: 400 });
       if (url.endsWith('/responses/input_tokens')) return Response.json({ input_tokens: 123 });
       return Response.json({
@@ -46,7 +46,7 @@ describe('Fabric Responses routing', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
-      calls.push({ url, authorization: headers.get('authorization'), gatewayKey: headers.get('x-gateway-key') });
+      calls.push({ url, authorization: headers.get('authorization'), gatewayKey: headers.get('fg-api-key') });
       return Response.json({ error: { message: 'model is required' } }, { status: 400 });
     }));
 
@@ -75,6 +75,6 @@ describe('Fabric Responses routing', () => {
 
     const result = await directResponsesModel(testConfig({ openAiBaseUrl: 'http://fabric.test/openai/v1', openAiApiKey: 'rejected-key' })).preflight();
 
-    expect(result).toMatchObject({ ready: false, detail: 'Fabric rejected OPENAI_API_KEY sent as X-Gateway-Key (HTTP 401)' });
+    expect(result).toMatchObject({ ready: false, detail: 'Fabric rejected OPENAI_API_KEY sent as fg-api-key (HTTP 401)' });
   });
 });

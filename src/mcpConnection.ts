@@ -2,6 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { Client, StreamableHTTPClientTransport, type Tool } from '@modelcontextprotocol/client';
 import type { ToolDefinition, ToolExecutionResult } from './types.js';
 
+export const CONVERSATION_ID_META_KEY = 'com.postman.fabric/conversation-id';
+
+export function mcpToolCallParams(name: string, args: Record<string, unknown>, conversationId: string) {
+  return {
+    name,
+    arguments: args,
+    _meta: { [CONVERSATION_ID_META_KEY]: conversationId }
+  };
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -17,7 +27,9 @@ export function applyMcpAuthHeaders(
   headers.set('x-request-id', requestId);
   if (authMode === 'gateway-key') {
     headers.delete('authorization');
-    headers.set('x-gateway-key', apiKey);
+    headers.delete('x-demo-run-id');
+    headers.delete('x-gateway-key');
+    headers.set('fg-api-key', apiKey);
   }
   return headers;
 }
@@ -85,8 +97,7 @@ export class McpConnection {
     this.transport = new StreamableHTTPClientTransport(new URL(this.url), {
       ...(this.authMode === 'bearer' ? { authProvider: { token: async () => this.apiKey } } : {}),
       requestInit: { headers: {
-        'x-demo-run-id': this.runId,
-        ...(this.authMode === 'gateway-key' ? { 'x-gateway-key': this.apiKey } : {})
+        ...(this.authMode === 'bearer' ? { 'x-demo-run-id': this.runId } : { 'fg-api-key': this.apiKey })
       } },
       fetch: dynamicFetch,
       onInsufficientScope: 'throw'
@@ -113,7 +124,7 @@ export class McpConnection {
     const started = performance.now();
     this.activeRequestId = requestId;
     try {
-      const result = await this.client.callTool({ name: remoteName, arguments: args }, { signal, timeout: 30_000 });
+      const result = await this.client.callTool(mcpToolCallParams(remoteName, args, this.runId), { signal, timeout: 30_000 });
       const data = result.structuredContent ?? { content: result.content };
       return {
         ok: !result.isError,

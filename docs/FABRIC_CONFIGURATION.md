@@ -11,11 +11,11 @@ The comparison does not emulate Fabric Gateway. Configure one real Streamable HT
 | Support | `http://127.0.0.1:3200/mcp` | `support-mcp-demo-key` |
 | Fraud API route | `http://127.0.0.1:8080` | `fraud-demo-key` |
 
-The agent authenticates the Fabric MCP connection, Fabric's OpenAI-compatible model route, and Fabric's Fraud API route using the same `FABRIC_API_KEY`, sent as `X-Gateway-Key` on every request. Configure the routes as `FABRIC_MCP_URL`, `FABRIC_LLM_URL`, and `FABRIC_FRAUD_API_URL`. Fabric holds the model-provider credential and all three business-upstream credentials. Upstream values must not appear in tool definitions, arguments, results, or model context.
+The agent authenticates the Fabric MCP connection, Fabric's OpenAI-compatible model route, and Fabric's Fraud API route using the same `FABRIC_API_KEY`, sent in Fabric's fixed, read-only `fg-api-key` header on every request. Configure the routes as `FABRIC_MCP_URL`, `FABRIC_LLM_URL`, and `FABRIC_FRAUD_API_URL`. Fabric holds the model-provider credential and all three business-upstream credentials. Upstream values must not appear in tool definitions, arguments, results, or model context.
 
 ## Required behavior
 
-- Forward `X-Demo-Run-Id` and `X-Request-Id` to every upstream.
+- Preserve `com.postman.fabric/conversation-id` from the MCP request `_meta` payload when invoking an upstream MCP tool. The Banking and Support MCP servers use it to select the isolated demo namespace. Continue forwarding `X-Request-Id` for correlation.
 - Proxy `POST /responses` to the bound model provider. `POST /responses/input_tokens` is optional; context attribution is shown as unavailable when Fabric does not expose it. Model discovery is not required.
 - Derive stable `Idempotency-Key` values for mutations.
 - Respect Fraud `Retry-After` and retry HTTP 429 once below the model boundary.

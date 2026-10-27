@@ -27,20 +27,24 @@ describe('orchestration HTTP API', () => {
       reports: { list: vi.fn(async () => [{ id: 'run-1', replayable: true }]), get: vi.fn(async () => report) }
     };
     const app = createApp(testConfig(), fake as unknown as Orchestrator);
-    expect((await request(app).get('/api/preflight')).status).toBe(200);
-    expect((await request(app).post('/api/paired-runs').send({ prompt: 'x', executionMode: 'live' })).status).toBe(400);
-    const started = await request(app).post('/api/paired-runs').send({ prompt: 'x', failFirstFraud: false, executionMode: 'live' });
+    const client = request.agent(app);
+    const preflight = await client.get('/api/preflight');
+    expect(preflight.status).toBe(200);
+    expect(preflight.headers['set-cookie']?.[0]).toContain('fabric_showcase_session=');
+    expect((await client.post('/api/paired-runs').send({ prompt: 'x', executionMode: 'live' })).status).toBe(400);
+    const started = await client.post('/api/paired-runs').send({ prompt: 'x', failFirstFraud: false, executionMode: 'live' });
     expect(started.status).toBe(202);
     expect(started.body.eventsUrl).toBe('/api/paired-runs/run-1/events');
     const page = await request(app).get('/');
     expect(page.text).toContain('Fabric Gateway comparison');
     expect(page.headers['cache-control']).toBe('no-store, max-age=0');
-    expect((await request(app).get('/app.js')).headers['cache-control']).toBe('no-store, max-age=0');
-    expect((await request(app).get('/package.json')).status).toBe(404);
-    expect((await request(app).post('/api/paired-runs').send({ prompt: 'x', failFirstFraud: true, executionMode: 'simulation' })).status).toBe(202);
-    const followUp = await request(app).post('/api/paired-runs/run-1/messages').send({ message: 'What happens next?', target: 'both' });
+    expect((await client.get('/app.js')).headers['cache-control']).toBe('no-store, max-age=0');
+    expect((await client.get('/package.json')).status).toBe(404);
+    expect((await client.post('/api/paired-runs').send({ prompt: 'x', failFirstFraud: true, executionMode: 'simulation' })).status).toBe(202);
+    const followUp = await client.post('/api/paired-runs/run-1/messages').send({ message: 'What happens next?', target: 'both' });
     expect(followUp.status).toBe(202);
-    expect(fake.followUp).toHaveBeenCalledWith('run-1', { message: 'What happens next?', target: 'both' });
+    expect(fake.followUp).toHaveBeenCalledWith('run-1', { message: 'What happens next?', target: 'both' }, expect.any(String));
+    expect(fake.start.mock.calls[0]?.[1]).toBe(fake.followUp.mock.calls[0]?.[2]);
   });
 
   it('replays buffered SSE events after Last-Event-ID and closes on terminal state', async () => {

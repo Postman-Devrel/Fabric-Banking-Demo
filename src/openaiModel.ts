@@ -49,7 +49,7 @@ export class OpenAIResponsesModel implements ModelClient {
         const headers = new Headers(input instanceof Request ? input.headers : undefined);
         new Headers(init.headers).forEach((value, name) => headers.set(name, value));
         headers.delete('authorization');
-        if (connection.authMode === 'gateway-key') headers.set('x-gateway-key', connection.apiKey!);
+        if (connection.authMode === 'gateway-key') headers.set('fg-api-key', connection.apiKey!);
         return fetch(input, { ...init, headers });
       };
       this.client = new OpenAI({
@@ -71,7 +71,7 @@ export class OpenAIResponsesModel implements ModelClient {
           ...(signal ? { signal } : {}),
           headers: {
             'content-type': 'application/json',
-            ...(this.connection.authMode === 'gateway-key' ? { 'x-gateway-key': this.connection.apiKey! } : {})
+            ...(this.connection.authMode === 'gateway-key' ? { 'fg-api-key': this.connection.apiKey! } : {})
           },
           body: '{}'
         });
@@ -82,7 +82,7 @@ export class OpenAIResponsesModel implements ModelClient {
           detail: ready
             ? `Responses route reachable (HTTP ${response.status})`
             : gatewayKeyRejected
-              ? 'Fabric rejected OPENAI_API_KEY sent as X-Gateway-Key (HTTP 401)'
+              ? 'Fabric rejected OPENAI_API_KEY sent as fg-api-key (HTTP 401)'
               : `Responses route returned HTTP ${response.status}`,
           latencyMs: Math.round(performance.now() - started)
         };
@@ -143,7 +143,7 @@ export class OpenAIResponsesModel implements ModelClient {
       const response = await fetch(`${normalizedUrl(this.connection.baseUrl)!}/responses/input_tokens`, {
         method: 'POST', signal,
         headers: this.connection.authMode === 'gateway-key'
-          ? { 'x-gateway-key': this.connection.apiKey!, 'content-type': 'application/json' }
+          ? { 'fg-api-key': this.connection.apiKey!, 'content-type': 'application/json' }
           : this.connection.authMode === 'bearer'
             ? { authorization: `Bearer ${this.connection.apiKey!}`, 'content-type': 'application/json' }
             : { 'content-type': 'application/json' },

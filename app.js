@@ -433,7 +433,6 @@ function eventSummary(event) {
     case "tool.result": return [data.ok ? "Tool completed" : "Tool failed", [httpStatus || (data.ok ? "Result received" : "No status reported"), duration].filter(Boolean).join(" · "), data.ok ? "result" : "error"];
     case "tool.mutation_replay": return [`Duplicate write prevented`, `${data.tool} · previous result returned`, "idempotency"];
     case "upstream.result": return [httpStatus ? "Service response" : "MCP response", [httpStatus, duration, responseSize].filter(Boolean).join(" · "), "upstream"];
-    case "upstream.evidence_unavailable": return [`Service-level trace`, "Not available for this run", "evidence"];
     case "retry.attributed": return [`Retry handled by`, String(data.owner), "retry"];
     case "lane.measuring": return [`Calculating token breakdown`, "Measuring the requests sent to the model", "measurement"];
     case "lane.assertions": return [`Result checks`, `${data.assertions?.filter((item) => item.passed).length || 0}/${data.assertions?.length || 0} passed`, "checks"];
@@ -744,7 +743,7 @@ function connectEventStream(url, purpose) {
   eventSource?.close();
   streamPurpose = purpose;
   eventSource = new EventSource(url);
-  const eventTypes = ["run.created", "run.preflight", "run.state", "run.reset", "fraud.fault_configured", "lane.ready", "catalogue.discovered", "catalogue.changed", "capability.loaded", "capability.invoked", "model.request", "model.response", "model.transport_retry", "model.format_repair", "tool.call", "tool.result", "tool.mutation_replay", "upstream.result", "upstream.evidence_unavailable", "retry.attributed", "lane.measuring", "lane.assertions", "run.terminal", "conversation.message", "conversation.started", "conversation.lane_started", "conversation.lane_completed", "conversation.lane_failed", "conversation.terminal"];
+  const eventTypes = ["run.created", "run.preflight", "run.state", "run.reset", "fraud.fault_configured", "lane.ready", "catalogue.discovered", "catalogue.changed", "capability.loaded", "capability.invoked", "model.request", "model.response", "model.transport_retry", "model.format_repair", "tool.call", "tool.result", "tool.mutation_replay", "upstream.result", "retry.attributed", "lane.measuring", "lane.assertions", "run.terminal", "conversation.message", "conversation.started", "conversation.lane_started", "conversation.lane_completed", "conversation.lane_failed", "conversation.terminal"];
   eventTypes.forEach((type) => eventSource.addEventListener(type, (message) => handleEvent(JSON.parse(message.data))));
   eventSource.onerror = async () => {
     if (!activeRunId) return;

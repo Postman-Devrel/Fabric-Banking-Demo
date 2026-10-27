@@ -220,6 +220,7 @@ export interface PairedRunReport {
 
 export interface PairedRunHandle {
   report: PairedRunReport;
+  sessionId: string;
   controller: AbortController;
   startedAtMonotonic: number;
   eventSequence: number;

@@ -42,7 +42,7 @@ export function apiHeaders(apiKey: string, runId: string, mutation = false): Rec
 
 export function gatewayHeaders(apiKey: string, runId?: string, requestId?: string): Record<string, string> {
   return {
-    'x-gateway-key': apiKey,
+    'fg-api-key': apiKey,
     'content-type': 'application/json',
     ...(runId ? { 'x-demo-run-id': runId } : {}),
     ...(requestId ? { 'x-request-id': requestId } : {})

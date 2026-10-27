@@ -8,6 +8,8 @@ export interface AppConfig {
   seedVersion: string;
   reportDir: string;
   maxReports: number;
+  maxConcurrentRuns: number;
+  maxConcurrentRunsPerSession: number;
   laneTimeoutMs: number;
   maxModelTurns: number;
   maxToolCalls: number;
@@ -51,6 +53,8 @@ export function loadConfig(): AppConfig {
     seedVersion: optional('DEMO_SEED_VERSION') || 'fabric-showcase-v2',
     reportDir: optional('REPORT_DIR') || '.reports',
     maxReports: integer('MAX_REPORTS', 50),
+    maxConcurrentRuns: integer('MAX_CONCURRENT_RUNS', 25),
+    maxConcurrentRunsPerSession: integer('MAX_CONCURRENT_RUNS_PER_SESSION', 1),
     laneTimeoutMs: integer('LANE_TIMEOUT_MS', 180_000),
     maxModelTurns: integer('MAX_MODEL_TURNS', 24),
     maxToolCalls: integer('MAX_TOOL_CALLS', 50),

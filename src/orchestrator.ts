@@ -20,7 +20,7 @@ class LaneUnavailableError extends Error {
 }
 
 export class OrchestrationError extends Error {
-  constructor(readonly status: number, message: string) { super(message); this.name = 'OrchestrationError'; }
+  constructor(readonly status: number, message: string, readonly retryAfterSeconds?: number) { super(message); this.name = 'OrchestrationError'; }
 }
 
 export interface StartRunInput {
@@ -34,7 +34,7 @@ export interface FollowUpInput { message: string; target: ConversationTarget }
 
 export class Orchestrator {
   private readonly runs = new Map<string, PairedRunHandle>();
-  private activeId: string | undefined;
+  private readonly activeOperations = new Set<string>();
   private readonly services: DemoServices;
   private readonly runners: Record<Lane, AgentRunner>;
   private readonly secrets: string[];
@@ -76,16 +76,12 @@ export class Orchestrator {
     };
   }
 
-  async start(input: StartRunInput): Promise<PairedRunReport> {
+  async start(input: StartRunInput, sessionId: string): Promise<PairedRunReport> {
     if (!input.prompt || input.prompt.length > this.config.maxPromptChars) throw new OrchestrationError(400, `prompt is required and must be at most ${this.config.maxPromptChars} characters`);
     if (!['live', 'replay', 'simulation'].includes(input.executionMode)) throw new OrchestrationError(400, 'executionMode must be live, replay, or simulation');
-    if (this.activeId) {
-      const active = this.runs.get(this.activeId);
-      if (active && !TERMINAL.has(active.report.state)) throw new OrchestrationError(409, 'Only one paired run may be active at a time');
-    }
-    if (input.executionMode === 'replay') return this.startReplay(input.reportId);
+    if (input.executionMode === 'replay') return this.startReplay(input.reportId, sessionId);
 
-    if (input.executionMode === 'simulation') return this.startSimulation(input);
+    if (input.executionMode === 'simulation') return this.startSimulation(input, sessionId);
 
     const id = randomUUID().replaceAll('-', '').slice(0, 12);
     const report: PairedRunReport = {
@@ -96,9 +92,9 @@ export class Orchestrator {
       comparisonIntegrity: 'comparable',
       lanes: {}, parityAssertions: [], events: []
     };
-    const handle: PairedRunHandle = { report, controller: new AbortController(), startedAtMonotonic: performance.now(), eventSequence: 0, listeners: new Set() };
-    this.runs.set(id, handle); this.activeId = id;
-    void this.executeLive(handle).catch(() => undefined);
+    const handle: PairedRunHandle = { report, sessionId, controller: new AbortController(), startedAtMonotonic: performance.now(), eventSequence: 0, listeners: new Set() };
+    this.activate(handle);
+    void this.executeLive(handle).catch(() => undefined).finally(() => this.release(id));
     return report;
   }
 
@@ -188,7 +184,7 @@ export class Orchestrator {
       Object.assign(report, sanitized);
       await this.reports.save(report).catch(error => recorder.emit('report.persist_failed', { error: safeError(error) }));
       this.pruneMemory();
-      if (this.activeId === report.id) this.activeId = undefined;
+      this.release(report.id);
     }
   }
 
@@ -206,7 +202,7 @@ export class Orchestrator {
     recorder.emit('run.state', { state });
   }
 
-  private async startReplay(reportId?: string): Promise<PairedRunReport> {
+  private async startReplay(reportId: string | undefined, sessionId: string): Promise<PairedRunReport> {
     if (!reportId) throw new OrchestrationError(400, 'reportId is required for replay');
     const source = await this.reports.get(reportId);
     if (!source || !source.verified || !source.replayable || source.mode !== 'live') throw new OrchestrationError(404, 'Verified live report is not available for replay');
@@ -218,9 +214,9 @@ export class Orchestrator {
       originalCaptureDate: source.completedAt || source.createdAt, replayable: false,
       conversation: source.conversation || [], comparisonIntegrity: source.comparisonIntegrity || 'comparable', events: []
     };
-    const handle: PairedRunHandle = { report, controller: new AbortController(), startedAtMonotonic: performance.now(), eventSequence: 0, listeners: new Set() };
-    this.runs.set(id, handle); this.activeId = id;
-    void this.playReplay(handle, source);
+    const handle: PairedRunHandle = { report, sessionId, controller: new AbortController(), startedAtMonotonic: performance.now(), eventSequence: 0, listeners: new Set() };
+    this.activate(handle);
+    void this.playReplay(handle, source).catch(() => undefined).finally(() => this.release(id));
     return report;
   }
 
@@ -241,10 +237,10 @@ export class Orchestrator {
     handle.report.completedAt = new Date().toISOString();
     await this.reports.save(handle.report);
     this.pruneMemory();
-    if (this.activeId === handle.report.id) this.activeId = undefined;
+    this.release(handle.report.id);
   }
 
-  private startSimulation(input: StartRunInput): PairedRunReport {
+  private startSimulation(input: StartRunInput, sessionId: string): PairedRunReport {
     const id = `simulation-${randomUUID().replaceAll('-', '').slice(0, 10)}`;
     const report: PairedRunReport = {
       version: 1, id, mode: 'simulation', state: 'PREFLIGHT', prompt: input.prompt,
@@ -254,9 +250,9 @@ export class Orchestrator {
       comparisonIntegrity: 'comparable',
       lanes: {}, parityAssertions: [], events: []
     };
-    const handle: PairedRunHandle = { report, controller: new AbortController(), startedAtMonotonic: performance.now(), eventSequence: 0, listeners: new Set() };
-    this.runs.set(id, handle); this.activeId = id;
-    void this.playSimulation(handle);
+    const handle: PairedRunHandle = { report, sessionId, controller: new AbortController(), startedAtMonotonic: performance.now(), eventSequence: 0, listeners: new Set() };
+    this.activate(handle);
+    void this.playSimulation(handle).catch(() => undefined).finally(() => this.release(id));
     return report;
   }
 
@@ -292,18 +288,21 @@ export class Orchestrator {
     }
     handle.report.completedAt = new Date().toISOString();
     this.pruneMemory();
-    if (this.activeId === handle.report.id) this.activeId = undefined;
+    this.release(handle.report.id);
   }
 
-  get(id: string): PairedRunReport | undefined { return this.runs.get(id)?.report; }
-
-  async followUp(id: string, input: FollowUpInput): Promise<PairedRunReport> {
+  get(id: string, sessionId?: string): PairedRunReport | undefined {
     const handle = this.runs.get(id);
-    if (!handle) throw new OrchestrationError(404, 'Live conversation not found; start a fresh run');
+    return handle && (!sessionId || handle.sessionId === sessionId) ? handle.report : undefined;
+  }
+
+  async followUp(id: string, input: FollowUpInput, sessionId: string): Promise<PairedRunReport> {
+    const handle = this.runs.get(id);
+    if (!handle || handle.sessionId !== sessionId) throw new OrchestrationError(404, 'Live conversation not found; start a fresh run');
     if (handle.report.mode !== 'live') throw new OrchestrationError(409, 'Follow-up messages are available only for live runs');
     if (!input.message || input.message.length > this.config.maxPromptChars) throw new OrchestrationError(400, `message is required and must be at most ${this.config.maxPromptChars} characters`);
     if (!['both', 'direct', 'fabric'].includes(input.target)) throw new OrchestrationError(400, 'target must be both, direct, or fabric');
-    if (this.activeId) throw new OrchestrationError(409, 'Wait for the current model response before sending another message');
+    if (this.activeOperations.has(id)) throw new OrchestrationError(409, 'Wait for this conversation’s current response before sending another message');
     if (!TERMINAL.has(handle.report.state)) throw new OrchestrationError(409, 'The initial run must finish before follow-up messages can be sent');
     const available = LANES.filter(lane => {
       const laneReport = handle.report.lanes[lane];
@@ -313,6 +312,7 @@ export class Orchestrator {
     if (!selected.length) throw new OrchestrationError(409, `${input.target === 'both' ? 'No lane is' : `${input.target} is not`} available for a follow-up`);
 
     const previousState = handle.report.state;
+    this.reserve(handle);
     handle.controller = new AbortController();
     handle.report.state = 'RUNNING';
     handle.report.verified = false;
@@ -323,8 +323,7 @@ export class Orchestrator {
     const cleanMessage = sanitize(input.message, this.secrets) as string;
     this.appendConversation(handle, recorder, this.conversationMessage('user', cleanMessage, { target: input.target, followUp: true }));
     recorder.emit('conversation.started', { target: input.target, lanes: selected, comparisonIntegrity: handle.report.comparisonIntegrity });
-    this.activeId = id;
-    void this.executeFollowUp(handle, selected, previousState, recorder).catch(() => undefined);
+    void this.executeFollowUp(handle, selected, previousState, recorder).catch(() => undefined).finally(() => this.release(id));
     return handle.report;
   }
 
@@ -372,7 +371,7 @@ export class Orchestrator {
       const sanitized = sanitize(handle.report, this.secrets) as PairedRunReport;
       Object.assign(handle.report, sanitized);
       await this.reports.save(handle.report).catch(error => recorder.emit('report.persist_failed', { error: safeError(error) }));
-      if (this.activeId === handle.report.id) this.activeId = undefined;
+      this.release(handle.report.id);
     }
   }
 
@@ -392,12 +391,12 @@ export class Orchestrator {
     const laneRunId = message.lane ? handle.report.lanes[message.lane]?.runId : undefined;
     recorder.emit('conversation.message', message as unknown as Record<string, unknown>, message.lane ? { lane: message.lane, ...(laneRunId ? { laneRunId } : {}) } : {});
   }
-  subscribe(id: string, listener: (event: NormalizedEvent) => void): (() => void) | undefined {
-    const handle = this.runs.get(id); if (!handle) return undefined;
+  subscribe(id: string, listener: (event: NormalizedEvent) => void, sessionId?: string): (() => void) | undefined {
+    const handle = this.runs.get(id); if (!handle || (sessionId && handle.sessionId !== sessionId)) return undefined;
     handle.listeners.add(listener); return () => handle.listeners.delete(listener);
   }
-  cancel(id: string): PairedRunReport {
-    const handle = this.runs.get(id); if (!handle) throw new OrchestrationError(404, 'Paired run not found');
+  cancel(id: string, sessionId: string): PairedRunReport {
+    const handle = this.runs.get(id); if (!handle || handle.sessionId !== sessionId) throw new OrchestrationError(404, 'Paired run not found');
     if (!TERMINAL.has(handle.report.state)) handle.controller.abort();
     return handle.report;
   }
@@ -405,8 +404,35 @@ export class Orchestrator {
   private pruneMemory(): void {
     if (this.runs.size <= this.config.maxReports) return;
     const terminal = [...this.runs.values()]
-      .filter(handle => TERMINAL.has(handle.report.state) && handle.report.id !== this.activeId)
+      .filter(handle => TERMINAL.has(handle.report.state) && !this.activeOperations.has(handle.report.id))
       .sort((left, right) => left.report.createdAt.localeCompare(right.report.createdAt));
     for (const handle of terminal.slice(0, Math.max(0, this.runs.size - this.config.maxReports))) this.runs.delete(handle.report.id);
+  }
+
+  private activate(handle: PairedRunHandle): void {
+    this.ensureCapacity(handle.sessionId);
+    this.runs.set(handle.report.id, handle);
+    this.activeOperations.add(handle.report.id);
+  }
+
+  private reserve(handle: PairedRunHandle): void {
+    this.ensureCapacity(handle.sessionId);
+    this.activeOperations.add(handle.report.id);
+  }
+
+  private ensureCapacity(sessionId: string): void {
+    const sessionActive = [...this.activeOperations]
+      .map(id => this.runs.get(id))
+      .filter(handle => handle?.sessionId === sessionId).length;
+    if (sessionActive >= this.config.maxConcurrentRunsPerSession) {
+      throw new OrchestrationError(409, 'This browser already has a request in progress');
+    }
+    if (this.activeOperations.size >= this.config.maxConcurrentRuns) {
+      throw new OrchestrationError(429, 'The demo is currently at capacity. Try again shortly.', 5);
+    }
+  }
+
+  private release(id: string): void {
+    this.activeOperations.delete(id);
   }
 }
