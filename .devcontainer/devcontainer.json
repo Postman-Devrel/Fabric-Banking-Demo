@@ -1,0 +1,19 @@
+{
+  "name": "Fabric Gateway Workshop",
+  "image": "ghcr.io/postman-devrel/agent-workshop-image:latest",
+  "remoteUser": "node",
+  "hostRequirements": {
+    "cpus": 2
+  },
+  "containerEnv": {
+    "DISABLE_AUTOUPDATER": "1"
+  },
+  "forwardPorts": [4173],
+  "portsAttributes": {
+    "4173": {
+      "label": "Support agent",
+      "onAutoForward": "notify"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh"
+}

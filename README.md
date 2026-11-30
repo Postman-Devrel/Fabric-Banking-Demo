@@ -25,6 +25,18 @@ Open http://127.0.0.1:4173.
 
 The connection panel shows what is ready. Direct mode can run on its own while Fabric is still being configured.
 
+## Run in a GitHub Codespace (workshops)
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Postman-Devrel/Fabric-Banking-Demo?quickstart=1)
+
+The Codespace starts from the prebuilt workshop image (`ghcr.io/postman-devrel/agent-workshop-image`) with Node.js, the Postman CLI, Claude Code, and the Postman plugin. When it is created, it copies `.env.workshop` to `.env` and installs the dependencies.
+
+1. Join the workshop on its LiftOff page, then copy the `./start <workshop>` command shown there.
+2. Paste it in the Codespace terminal. It asks for your Postman API key with hidden input, connects Claude Code to the workshop AI gateway, and signs the Postman CLI in. The key never appears in the terminal or the shell history.
+3. Run `npm run dev`, then open port **4173** from the **Ports** tab (instead of `http://127.0.0.1:4173`).
+
+`./start` only works for a workshop that is open on LiftOff. Outside a workshop, the Codespace still runs the app; sign in to Claude Code yourself if you want to use it.
+
 ## Configure Fabric
 
 Add these values to `.env` when your Fabric tenant and routes are ready:
